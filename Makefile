@@ -4,9 +4,9 @@
 -include toolchain.mk
 
 # Project
-TARGET  = drift
+TARGET  = gpr
 ROM     = bin/$(TARGET).ngp
-LCF     = lcf/drift.lcf
+LCF     = lcf/gpr.lcf
 SYSLIB  = lib/system.lib
 
 # Sources: common/ + src/

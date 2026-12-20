@@ -1,7 +1,7 @@
 /* main.c - KNS : GPR (Generic Polygon Racer) for the Neo Geo Pocket Color (Studio So Not Kansai)
  *
  * A Ridge Racer-style polygon racer on the SKI PLANE engine (engine.c).
- * One track, Tamaki Drive: 1.9 km of waterfront, a city section, a hairpin
+ * One track, Unnamed Road Course #1: 1.9 km of waterfront, a city section, a hairpin
  * and a tunnel.  Eight cars, three laps, you start at the back.
  *
  * Controls: A accelerate, B brake (tap it mid-corner to drift), Left/Right
@@ -77,6 +77,8 @@ typedef struct {
     u16 skill;          /* rivals: Q8 speed factor */
     u16 delay;          /* rivals: frames of launch delay */
     u32 prog;
+    u16 tgt0;           /* rivals: cruising speed for this section (cached) */
+    u8  stale;          /* rivals: x/z/y need rebuilding from track coords */
 } CAR;
 
 static CAR car[NCARS];
@@ -114,12 +116,13 @@ static s32 plx, plz;                 /* the plane and its banner */
 static s16 ply, pdx, pdz;
 static u16 plh, pl_t, pl_life;
 static u16 tick;
+static u8  r_acc, p_acc, r_show, p_show;   /* the profiler on the HUD */
 static u8  char_tile[64];
 
 static const u8 row_pal[VP_TH] = { 0, 0, 1, 1, 2, 3, 4, 4, 5, 5 };
 static const u8 bodies[NCARS] = { 3, 2, 1, 3, 2, 1, 2, 3 };
 static const u8 glasses[NCARS] = { 1, 1, 2, 1, 1, 2, 1, 1 };
-static const u16 skills[NCARS] = { 256, 236, 240, 244, 247, 250, 252, 254 };
+static const u16 skills[NCARS] = { 256, 226, 230, 233, 236, 239, 241, 243 };   /* rivals ~5% slower than before */
 
 /* ---- small helpers ------------------------------------------------------------ */
 static s16 absv(s16 v) { if (v < 0) return (s16)(0 - v); return v; }
@@ -286,14 +289,23 @@ static void sky_frame(void) {
     }
 }
 
+/* race progress without a 32-bit multiply (a library call on the TLCS-900H,
+   and this runs for every car, every physics frame) */
+static u32 lapbase[8];
 static void progress(CAR *c) {
-    c->prog = (u32)c->lap * (u32)NSEC * 256UL + (u32)c->sec * 256UL + (u32)((u32)c->aq >> 8);
+    c->prog = lapbase[c->lap & 7] + ((u32)c->sec << 8) + (u32)((u32)c->aq >> 8);
+}
+
+static void rival_target(CAR *c) {
+    c->tgt0 = (u16)(((u32)SVMAX[secn((u16)(c->sec + 2))] * (u32)c->skill) >> 8);
 }
 
 /* ---- the grid ---------------------------------------------------------------------- */
 static void grid(void) {
     u8 i;
     CAR *c;
+    lapbase[0] = 0;
+    for (i = 1; i < 8; i++) lapbase[i] = lapbase[i - 1] + (u32)NSEC * 256UL;
     for (i = 0; i < NCARS; i++) {
         c = &car[i];
         /* slot 0 is pole; the player (car 0) takes the back slot */
@@ -323,6 +335,7 @@ static void grid(void) {
     }
     cam_yaw = car[0].h;
     finished_n = 0;
+    for (i = 0; i < NCARS; i++) { rival_target(&car[i]); car[i].stale = 0; }
     hx = sar32(car[0].x, 8); hz = sar32(car[0].z, 8); hy = (s16)(car[0].y + 150); hh = car[0].h;
     hex = 600; hez = -400;            /* it swoops in from behind on the left */
     h_mode = 0; h_t = 0; h_lap = 0;
@@ -483,9 +496,10 @@ static void rival_frame(CAR *c, u8 i) {
     u16 tgt;
     u8 k;
     if (c->delay) { c->delay--; return; }
-    tgt = (u16)(((u32)SVMAX[secn((u16)(c->sec + 2))] * (u32)c->skill) >> 8);
-    /* a little rubber band, so the pack stays a race */
-    if (c->prog > car[0].prog + 4000UL) tgt = (u16)(tgt - (tgt >> 4));
+    tgt = c->tgt0;
+    /* a rubber band, so the pack stays a race: ease off once well ahead */
+    if (c->prog > car[0].prog + 2500UL) tgt = (u16)(tgt - (tgt >> 4));
+    if (c->prog > car[0].prog + 4500UL) tgt = (u16)(tgt - (tgt >> 4));
     if (c->prog + 3000UL < car[0].prog) tgt = (u16)(tgt + (tgt >> 5));
     if (c->done) tgt = 1600;
     if (c->sp < tgt) c->sp = (u16)(c->sp + 10U);
@@ -495,10 +509,13 @@ static void rival_frame(CAR *c, u8 i) {
         c->aq -= (s32)SLEN[c->sec] * 256L;
         c->sec = secn((u16)(c->sec + 1));
         if (c->sec == 0) c->lap++;
+        rival_target(c);
     }
-    /* lanes: drift towards the target; pull out round a slower car ahead */
+    /* lanes: drift towards the target; pull out round a slower car ahead
+       (the look-ahead only every 4th frame, staggered per car) */
     if (c->lat < c->tlat) c->lat++;
     else if (c->lat > c->tlat) c->lat--;
+    if (((u8)tick + i) & 3) { progress(c); c->stale = 1; c->h = (u16)(TH[c->sec] + (u16)((s16)(c->tlat - c->lat) * 24)); return; }
     for (k = 1; k < NCARS; k++) {
         CAR *o;
         u32 ahead;
@@ -512,15 +529,24 @@ static void rival_frame(CAR *c, u8 i) {
         }
     }
     progress(c);
-    {
-        s32 x, z;
-        s16 y, al;
-        al = (s16)(c->aq >> 8);
-        track_pt(c->sec, al, c->lat, &x, &z, &y);
+    c->stale = 1;                     /* world x/z: rebuilt once per drawn frame */
+    c->h = (u16)(TH[c->sec] + (u16)((s16)(c->tlat - c->lat) * 24));
+}
+
+/* rivals' world positions, from their track positions: once per drawn frame,
+   not once per physics frame */
+static void rivals_place(void) {
+    u8 k;
+    CAR *c;
+    s32 x, z;
+    s16 y;
+    for (k = 1; k < NCARS; k++) {
+        c = &car[k];
+        if (!c->stale) continue;
+        track_pt(c->sec, (s16)(c->aq >> 8), c->lat, &x, &z, &y);
         c->x = x * 256L; c->z = z * 256L; c->y = y;
-        c->h = (u16)(TH[c->sec] + (u16)((s16)(c->tlat - c->lat) * 24));
+        c->stale = 0;
     }
-    (void)i;
 }
 
 /* player against rivals: whoever is behind gives way */
@@ -932,6 +958,7 @@ static void render(void) {
     CAR *p;
     s32 px, pz;
     p = &car[0];
+    rivals_place();
     px = sar32(p->x, 8); pz = sar32(p->z, 8);
     if (view == 0) {
         cs = isin(cam_yaw); cc = icos(cam_yaw);
@@ -1061,6 +1088,10 @@ static void hud(void) {
     else row_clear(16);
     put_num(n, fps, 2);
     put_text(13, 17, "FPS", PAL_HUD); put_text(17, 17, n, PAL_HUD);
+    /* profiler: vblanks out of the last 60 spent drawing (R) and in the
+       physics catch-up (P). The rest is waiting for the next vblank. */
+    put_text(1, 17, "R", PAL_HUD); put_num(n, r_show, 2); put_text(2, 17, n, PAL_HUD);
+    put_text(5, 17, "P", PAL_HUD); put_num(n, p_show, 2); put_text(6, 17, n, PAL_HUD);
 }
 
 static void track_text(void) {
@@ -1068,11 +1099,12 @@ static void track_text(void) {
     char n[8];
     for (y = 11; y < 19; y++) row_clear(y);
     put_centre(11, "SELECT TRACK", PAL_HUDY);
-    put_centre(13, "<  TAMAKI DRIVE  >", PAL_HUD);
-    put_centre(14, "1.92 KM   3 LAPS", PAL_HUD);
+    put_centre(13, "< UNNAMED ROAD >", PAL_HUD);
+    put_centre(14, "COURSE NO.1", PAL_HUD);
+    put_centre(15, "1.92 KM   3 LAPS", PAL_HUD);
     if (best_race) {
         fmt_time(n, best_race);
-        put_text(4, 15, "BEST", PAL_HUD); put_text(9, 15, n, PAL_HUD);
+        put_text(4, 16, "BEST", PAL_HUD); put_text(9, 16, n, PAL_HUD);
     }
     put_centre(17, "A OK  B BACK", PAL_HUDY);
 }
@@ -1152,7 +1184,7 @@ static void race_frame(u8 pad, u8 press) {
     player_frame(pad, press);
     for (k = 1; k < NCARS; k++) rival_frame(&car[k], k);
     collide();
-    race_order();
+    if ((tick & 3) == 0 || car[0].lap > LAPS) race_order();
     if (!car[0].done) race_fr++;
     if (msg_t) msg_t--;
 }
@@ -1212,9 +1244,12 @@ void main(void) {
     prev = 0; lap_seen = 0;
     vb = VBCounter;
     while (1) {
+        u8 t0;
+        t0 = VBCounter;
         if (state == ST_TRACK) render_map();
         else if (state == ST_SHOW) render_show();
         else render();
+        r_acc = (u8)(r_acc + (u8)(VBCounter - t0));
         while (VBCounter == vb) ;
         now = VBCounter;
         eng_present();
@@ -1225,7 +1260,10 @@ void main(void) {
         vb = now;
         if (el > 30) el = 30;              /* a slow frame must not slow the race */
         frames++; vb_acc = (u8)(vb_acc + el);
-        if (vb_acc >= 60) { fps = frames; frames = 0; vb_acc = (u8)(vb_acc - 60); }
+        if (vb_acc >= 60) {
+            fps = frames; frames = 0; vb_acc = (u8)(vb_acc - 60);
+            r_show = r_acc; p_show = p_acc; r_acc = 0; p_acc = 0;
+        }
         pad = JOYPAD;
         press = (u8)(pad & (u8)~prev);
         prev = pad;
@@ -1265,6 +1303,7 @@ void main(void) {
             continue;
         }
         if (press & J_OPTION) { view = (u8)(view ^ 1); sfx(SFX_MOVE); }
+        t0 = VBCounter;
         for (i = 0; i < el; i++) {
             sky_frame();
             if (state == ST_GRID) grid_frame(pad);
@@ -1276,6 +1315,7 @@ void main(void) {
                 cam_yaw = (u16)(cam_yaw + (u16)asr16(d, 3));
             }
         }
+        p_acc = (u8)(p_acc + (u8)(VBCounter - t0));
         /* lap times */
         if (state == ST_RACE && car[0].lap != lap_seen) {
             if (car[0].lap > lap_seen && car[0].lap >= 2) {
