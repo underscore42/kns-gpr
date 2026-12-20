@@ -1,4 +1,4 @@
-/* main.c - KNS : Drift Racer for the Neo Geo Pocket Color (Studio So Not Kansai)
+/* main.c - KNS : GPR (Generic Polygon Racer) for the Neo Geo Pocket Color (Studio So Not Kansai)
  *
  * A Ridge Racer-style polygon racer on the SKI PLANE engine (engine.c).
  * One track, Tamaki Drive: 1.9 km of waterfront, a city section, a hairpin
@@ -105,6 +105,10 @@ static s16 girl_al;
 static u8  girl_on;
 static s32 hx, hz;                   /* the TV helicopter, world units */
 static s16 hy, hex, hez;
+static u8  h_mode;                    /* helicopter: 0 filming, 1 leaving, 2 gone, 3 fly-past */
+static u16 h_t;                       /* frames left in this mode */
+static s16 h_dx, h_dz, h_spd;         /* its own motion while leaving / passing */
+static u8  h_lap;                     /* the lap its fly-past was for, +1 */
 static u16 hh;
 static s32 plx, plz;                 /* the plane and its banner */
 static s16 ply, pdx, pdz;
@@ -216,16 +220,56 @@ static void sky_frame(void) {
     p = &car[0];
     tick++;
     s = isin(p->h); c = icos(p->h);
-    /* the helicopter holds ahead and to the left of you, filming */
-    tx = sar32(p->x, 8) + sar32(mul(s, 820) - mul(c, 280), 14);
-    tz = sar32(p->z, 8) + sar32(mul(c, 820) + mul(s, 280), 14);
-    /* keep formation: only the offset from the target eases out, the
-       helicopter itself moves with you */
-    hex = (s16)(hex - asr16(hex, 4));
-    hez = (s16)(hez - asr16(hez, 4));
-    hx = tx + hex; hz = tz + hez;
-    hy = (s16)(hy + asr16((s16)(p->y + 115 + (s16)(isin((u16)(tick << 8)) >> 10) - hy), 4));
-    hh = (u16)(hh + (u16)asr16((s16)(p->h + 0x2000U - hh), 5));
+    /* the helicopter films the grid and the start, then peels off out of
+       sight (fewer polygons, more frames), and comes back for a few seconds
+       half way round each lap: hovering over the track ahead, you pass it */
+    if (state == ST_RACE && h_mode == 0 && race_fr >= 200U) {
+        h_mode = 1; h_t = 150;
+        h_spd = (s16)(p->sp >> 8);
+    }
+    if (state == ST_RACE && h_mode == 2 && h_lap != (u8)(p->lap + 1) && !p->done &&
+        p->sec >= (u16)(NSEC / 2) && p->sec < (u16)(NSEC / 2 + 12)) {
+        h_mode = 3; h_t = 260; h_lap = (u8)(p->lap + 1);
+        hx = sar32(p->x, 8) + sar32(mul(s, 2600) + mul(c, 170), 14);   /* ahead, right of the line */
+        hz = sar32(p->z, 8) + sar32(mul(c, 2600) - mul(s, 170), 14);
+        hy = (s16)(p->y + 140);
+        h_dx = (s16)sar32(mul(s, -6), 14);                              /* drifting toward you */
+        h_dz = (s16)sar32(mul(c, -6), 14);
+        hh = (u16)(p->h + 0x8000U);
+    }
+    if (h_mode == 0) {
+        /* filming: hold ahead and to the left of you */
+        tx = sar32(p->x, 8) + sar32(mul(s, 820) - mul(c, 280), 14);
+        tz = sar32(p->z, 8) + sar32(mul(c, 820) + mul(s, 280), 14);
+        /* keep formation: only the offset from the target eases out, the
+           helicopter itself moves with you */
+        hex = (s16)(hex - asr16(hex, 4));
+        hez = (s16)(hez - asr16(hez, 4));
+        hx = tx + hex; hz = tz + hez;
+        hy = (s16)(hy + asr16((s16)(p->y + 115 + (s16)(isin((u16)(tick << 8)) >> 10) - hy), 4));
+        hh = (u16)(hh + (u16)asr16((s16)(p->h + 0x2000U - hh), 5));
+    } else if (h_mode == 1) {
+        /* leaving: nose down and away, faster than you, climbing */
+        if (h_spd < 70) h_spd++;
+        hx += sar32(mul(isin(hh), h_spd), 14);
+        hz += sar32(mul(icos(hh), h_spd), 14);
+        hy = (s16)(hy + 4);
+        hh = (u16)(hh - 60U);                                          /* banking off to the left */
+        if (h_t) h_t--; else h_mode = 2;
+    } else if (h_mode == 3) {
+        hx += h_dx; hz += h_dz;
+        if (hy > p->y + 95) hy--;
+        if (h_t) h_t--; else h_mode = 2;
+        /* gone once it's well behind you */
+        {
+            s32 rx, rz, fwd;
+            rx = hx - sar32(p->x, 8); rz = hz - sar32(p->z, 8);
+            if (rx > -4000 && rx < 4000 && rz > -4000 && rz < 4000) {
+                fwd = (s32)mul(s, (s16)rx) + (s32)mul(c, (s16)rz);
+                if (fwd < -(400L << 14)) h_mode = 2;
+            } else h_mode = 2;
+        }
+    }
     /* the plane and its banner: a pass across the sky ahead every 40 seconds */
     if (pl_life) {
         plx += pdx; plz += pdz;
@@ -281,6 +325,7 @@ static void grid(void) {
     finished_n = 0;
     hx = sar32(car[0].x, 8); hz = sar32(car[0].z, 8); hy = (s16)(car[0].y + 150); hh = car[0].h;
     hex = 600; hez = -400;            /* it swoops in from behind on the left */
+    h_mode = 0; h_t = 0; h_lap = 0;
     pl_t = 600; pl_life = 0;
 }
 
@@ -313,6 +358,9 @@ static void steer_auto(CAR *c, s16 *tgt, u8 *thr, u8 *brk) {
     else if (c->sp > SVMAX[secn((u16)(c->sec + 2))]) *thr = 0;
 }
 
+#define STEER_IN   2      /* wheel per physics frame toward lock (was 4)  */
+#define STEER_OUT  6      /* back toward centre                          */
+
 static void player_frame(u8 pad, u8 press) {
     CAR *c;
     s16 tgt, d, yaw;
@@ -325,8 +373,16 @@ static void player_frame(u8 pad, u8 press) {
     if (pad & J_A) thr = 1;
     if (pad & J_B) brk = 1;
     if (autopilot || c->done) { c->tlat = 0; steer_auto(c, &tgt, &thr, &brk); press = 0; }
-    if (c->st < tgt) { c->st = (s16)(c->st + 4); if (c->st > tgt) c->st = tgt; }
-    else if (c->st > tgt) { c->st = (s16)(c->st - 4); if (c->st < tgt) c->st = tgt; }
+    /* the wheel winds on slowly and comes back quickly: at 5-7 frames a second
+       one drawn frame of input spans ~10 physics frames, so a fast wind-on
+       meant every tap went straight to full lock (oversteer) */
+    if (c->st < tgt) {
+        if (c->st < 0) c->st = (s16)(c->st + STEER_OUT); else c->st = (s16)(c->st + STEER_IN);
+        if (c->st > tgt) c->st = tgt;
+    } else if (c->st > tgt) {
+        if (c->st > 0) c->st = (s16)(c->st - STEER_OUT); else c->st = (s16)(c->st - STEER_IN);
+        if (c->st < tgt) c->st = tgt;
+    }
     /* turning: the grip limit for this speed, more in a drift */
     {
         u16 b;
@@ -335,7 +391,11 @@ static void player_frame(u8 pad, u8 press) {
         yr = YRMAX[b];
     }
     if (c->drift) yr = (u16)(yr + (yr >> 1));
-    yaw = (s16)sar32(mul((s16)yr, c->st), 5);
+    {
+        s32 m;
+        m = mul((s16)yr, c->st);
+        yaw = (s16)sar32(m + m + m, 7);                             /* 3/4 of the old >>5 */
+    }
     c->h = (u16)(c->h + (u16)yaw);
     d = (s16)(c->h - c->v);
     if (!c->drift) c->v = (u16)(c->v + (u16)(d - asr16(d, 2)));
@@ -897,7 +957,7 @@ static void render(void) {
         draw_model(M_BANNER, plx, ply, plz, plh, 0);
     }
     draw_track();
-    if (!(TFLAG[car[0].sec] & FL_TUNNEL)) {
+    if (!(TFLAG[car[0].sec] & FL_TUNNEL) && h_mode != 2) {
         eng_sort = 1;
         if ((tick >> 1) & 1) draw_model(M_HELIA, hx, hy, hz, hh, 0);
         else draw_model(M_HELIB, hx, hy, hz, hh, 0);
@@ -1020,7 +1080,7 @@ static void track_text(void) {
 static void show_text(void) {
     u8 y;
     for (y = 11; y < 19; y++) row_clear(y);
-    put_centre(11, "KNS DRIFT GT", PAL_HUDY);
+    put_centre(11, "KNS GPR GT", PAL_HUDY);
     put_centre(12, "5 SPEED  200 KM/H", PAL_HUD);
     put_centre(14, "GEARBOX", PAL_HUD);
     if (trans) put_centre(15, "<  MANUAL  >", PAL_HUDY);
@@ -1033,9 +1093,9 @@ static void title_text(void) {
     u8 y;
     char n[8];
     for (y = 11; y < 19; y++) row_clear(y);
-    put_centre(11, "KNS", PAL_HUDY);
-    put_centre(12, "DRIFT RACER", PAL_HUDY);
-    put_centre(13, "TAMAKI DRIVE  3 LAPS", PAL_HUD);
+    put_centre(11, "KNS : GPR", PAL_HUDY);
+    put_centre(12, "GENERIC POLYGON", PAL_HUD);
+    put_centre(13, "RACER", PAL_HUD);
     put_centre(15, "A GAS  B BRAKE/DRIFT", PAL_HUD);
     put_centre(16, "OPTION  CHANGE VIEW", PAL_HUD);
     if (best_race) {

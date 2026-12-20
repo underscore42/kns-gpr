@@ -1,4 +1,4 @@
-/* sound.h - KNS : Drift Racer sound */
+/* sound.h - KNS : GPR sound */
 #ifndef SOUND_H
 #define SOUND_H
 #include "ngpc.h"

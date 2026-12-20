@@ -12,3 +12,4 @@ void dbg_view(int v) { view = (u8)v; }
 u8 dbg_gear(void) { return gear; }
 void dbg_trans(int t) { trans = (u8)t; }
 void dbg_secs(void) { int i; printf("secs:"); for (i = 0; i < NCARS; i++) printf(" %u/%u", car[i].lap, car[i].sec); printf("\n"); }
+u8 dbg_hmode(void){ return h_mode; } u16 dbg_sec(void){ return car[0].sec; } u8 dbg_lap(void){ return car[0].lap; }

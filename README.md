@@ -1,4 +1,6 @@
-# KNS : Drift Racer — build B (gearbox + dash)
+# KNS : GPR — Generic Polygon Racer (build B: gearbox + dash)
+
+Formerly "KNS : Drift Racer". Renamed so the title doesn't promise a drift you can't always pull off. The repo keeps its name.
 
 A Ridge Racer-style polygon racer for the Neo Geo Pocket Color.
 Studio So Not Kansai. All code, models and the track are original.

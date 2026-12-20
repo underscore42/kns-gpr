@@ -8,7 +8,7 @@ const char Licensed[28]  = " LICENSED BY SNK CORPORATION";
 const FuncPtr ptr        = main;
 const short CartID       = 0x0057;
 const short System       = 0x1000;
-const char CartTitle[12] = "KNS DRIFT   ";
+const char CartTitle[12] = "KNS GPR     ";
 const long Reserved[4]   = {0,0,0,0};
 #endif
 #endif

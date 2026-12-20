@@ -1,4 +1,4 @@
-/* sound.c - KNS : Drift Racer sound.
+/* sound.c - KNS : GPR sound.
  *
  * The table is const: the startup never copies initialised data into RAM,
  * so a non-const table would be all zeros and silent (the lesson of
