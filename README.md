@@ -42,6 +42,7 @@ Screenshots are from the PC simulator (`tools/sim`), at the NGPC's real
 | Left / Right | Steer |
 | Up / Down | Shift (MANUAL) |
 | Option | Chase or cockpit view |
+| B + Option | Cycle the draw mode: FILL, WIRE, EDGE, XFRM (see below) |
 
 ## How it works
 
@@ -55,6 +56,29 @@ the race; the rivals run on rails in track coordinates.
 
 **The profiler:** the bottom HUD line shows `R` and `P`, the V-blanks out of
 the last 60 spent drawing and in physics. The rest is waiting.
+
+## Draw modes (wireframe)
+
+Hold **B** and press **Option** during a race to cycle the draw mode. The
+mode shows on the bottom HUD line next to `R` and `P`; Option on its own
+still changes the view.
+
+| Mode | What's drawn |
+|---|---|
+| FILL | Normal |
+| WIRE | Polygon outlines only |
+| EDGE | Edges worked out, no pixels written |
+| XFRM | The 3D maths only: transform, project, clip, cull. Nothing drawn |
+
+Watching `R` (V-blanks per second spent drawing) across the modes shows
+where the time goes. The PC sim's estimate on the start straight: about 53%
+transform and projection, 32% edge walking, 15% writing pixels. So the
+maths, not the bitmap. Next: the native 16×16 MUL instead of the library
+multiply, and fewer divides.
+
+![wireframe](screenshots/wireframe.png)
+
+*Screenshot from the real ROM in an emulator.*
 
 ## Build
 
