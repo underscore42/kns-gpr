@@ -6,6 +6,7 @@ extern void dbg_line(char *b); extern u8 dbg_state(void); extern u8 dbg_fps(void
 extern u8 dbg_hmode(void); extern u16 dbg_sec(void); extern u8 dbg_lap(void);
 extern void dbg_auto(int on); extern void dbg_view(int v); extern void dbg_trans(int t);
 int scenario_end = 200000;
+extern u8 eng_mode; extern void dbg_profile(void);
 static int plan_f[256], plan_b[256], nplan, plan_i, plan_t0, inited;
 static int env(const char *n, int d) { const char *e = getenv(n); return e ? atoi(e) : d; }
 static void init(void) {
@@ -26,8 +27,10 @@ int scenario_frame(int vb) {
 void scenario_tick(int vb) {
     char b[512];
     init();
+    if (getenv("DRAWMODE")) eng_mode = (u8)env("DRAWMODE", 0);
     if (env("AUTO", 0) && (vb == 40 || (dbg_state() >= 1 && dbg_state() <= 3))) dbg_auto(1);
     if (vb == 20 && env("MANUAL", 0)) dbg_trans(1);
+    if (env("PROF", 0) && vb % env("PROF", 0) == 0) dbg_profile();
     if (vb % env("LOGN", 120) == 0) { dbg_line(b); printf("vb %5d fps %2u heli %u sec %3u lap %u %s\n", vb, dbg_fps(), dbg_hmode(), dbg_sec(), dbg_lap(), b); if (env("SECS", 0)) dbg_secs(); }
 }
 int script_pad(int vb) {

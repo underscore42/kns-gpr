@@ -13,3 +13,20 @@ u8 dbg_gear(void) { return gear; }
 void dbg_trans(int t) { trans = (u8)t; }
 void dbg_secs(void) { int i; printf("secs:"); for (i = 0; i < NCARS; i++) printf(" %u/%u", car[i].lap, car[i].sec); printf("\n"); }
 u8 dbg_hmode(void){ return h_mode; } u16 dbg_sec(void){ return car[0].sec; } u8 dbg_lap(void){ return car[0].lap; }
+/* profile one frame's render() in each draw mode, from the same game state */
+extern long long sim_cycles;
+void dbg_profile(void) {
+    u8 m, save;
+    long long c;
+    if (state != ST_RACE) return;
+    save = eng_mode;
+    printf("PROF sec%3u view%u", car[0].sec, view);
+    for (m = 0; m < 4; m++) {
+        eng_mode = m;
+        c = sim_cycles;
+        render();
+        printf(" m%u %7lld p%3u s%4u", m, sim_cycles - c, st_poly, st_span);
+    }
+    printf("\n");
+    eng_mode = save;
+}

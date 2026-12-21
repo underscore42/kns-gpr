@@ -92,6 +92,7 @@ static const char *msg;
 static u16 cam_yaw;
 static u8  sbank, spr_on;
 static s16 spr_x, spr_y;
+static const char * const DRAW_NAME[4] = { "FILL", "WIRE", "EDGE", "XFRM" };
 static u8  fps, frames, vb_acc;
 static u8  autopilot;
 static u8  gear, trans, shift_t;     /* 1..5; trans 0 = AUTO, 1 = MANUAL */
@@ -1092,6 +1093,7 @@ static void hud(void) {
        physics catch-up (P). The rest is waiting for the next vblank. */
     put_text(1, 17, "R", PAL_HUD); put_num(n, r_show, 2); put_text(2, 17, n, PAL_HUD);
     put_text(5, 17, "P", PAL_HUD); put_num(n, p_show, 2); put_text(6, 17, n, PAL_HUD);
+    put_text(8, 17, DRAW_NAME[eng_mode], PAL_HUD);
 }
 
 static void track_text(void) {
@@ -1302,7 +1304,11 @@ void main(void) {
             }
             continue;
         }
-        if (press & J_OPTION) { view = (u8)(view ^ 1); sfx(SFX_MOVE); }
+        if (press & J_OPTION) {
+            /* B + Option: cycle the draw mode (profiling); Option alone: change view */
+            if (pad & J_B) { eng_mode = (u8)((eng_mode + 1) & 3); sfx(SFX_MOVE); }
+            else { view = (u8)(view ^ 1); sfx(SFX_MOVE); }
+        }
         t0 = VBCounter;
         for (i = 0; i < el; i++) {
             sky_frame();
